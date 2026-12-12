@@ -30,7 +30,7 @@ var GAS_URL = 'https://script.google.com/macros/s/AKfycbztwLQA-wcYUwSFDBKKzbfkP9
   .lead{color:var(--sub);font-size:13px;margin:0 0 14px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
   label.t{display:block;font-size:13px;font-weight:700;color:var(--sub);margin-bottom:6px}
-  select,input[type=text],input[type=date],input[type=time],textarea{width:100%;font:inherit;color:inherit;
+  select,input[type=text],input[type=date],input[type=time],input[type=number],textarea{width:100%;font:inherit;color:inherit;
     border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;-webkit-appearance:none;appearance:none}
   select{background-image:linear-gradient(45deg,transparent 50%,var(--sub) 50%),linear-gradient(135deg,var(--sub) 50%,transparent 50%);
     background-position:calc(100% - 18px) 55%,calc(100% - 13px) 55%;background-size:5px 5px;background-repeat:no-repeat;padding-right:30px}
@@ -49,6 +49,7 @@ var GAS_URL = 'https://script.google.com/macros/s/AKfycbztwLQA-wcYUwSFDBKKzbfkP9
   .time-wrap{display:flex;gap:6px}
   .now{flex:none;border:1px solid var(--line);background:#fff;border-radius:10px;padding:0 10px;font:inherit;font-size:13px;color:var(--sub);cursor:pointer}
   .now:hover{border-color:var(--accent);color:var(--accent)}
+  .fixed{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);font-weight:700}
   .del{border:none;background:none;color:var(--sub);font-size:13px;cursor:pointer;text-decoration:underline}
   .add{width:100%;border:1px dashed var(--accent);background:transparent;color:var(--accent);border-radius:12px;padding:10px;font:inherit;font-weight:700;cursor:pointer}
   .total{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);font-weight:700}
@@ -156,7 +157,7 @@ function call(fn, args){
 function demoCall(fn){
   return new Promise(function(resolve){
     setTimeout(function(){
-      if (fn === 'getInit') resolve({categories:['経理','営業活動','電話対応','メール・チャット対応','資料作成','ミーティング','その他'], members:['山田花子','佐藤一郎']});
+      if (fn === 'getInit') resolve({countMembers:['小倉香菜'], countTask:'件数作業', categories:['経理','営業活動','電話対応','メール・チャット対応','資料作成','ミーティング','その他'], members:['山田花子','佐藤一郎','小倉香菜']});
       else if (fn === 'getMonthTotal') resolve(386);
       else resolve({ok:true, monthTotal:386 + calcBlocks().total, personal:'ok'});
     }, 400);
@@ -167,6 +168,7 @@ function demoCall(fn){
 var $ = function(id){ return document.getElementById(id); };
 var monthTotal = null;
 var CATEGORIES = [];
+var COUNT_MEMBERS = [], COUNT_TASK = '';
 var LS_NAME = 'kado_app_name';
 var LS_DRAFT = 'kado_app_draft';
 var LS_INIT = 'kado_app_init';
@@ -183,12 +185,17 @@ function nowTime(){ var d=new Date(); return pad(d.getHours())+':'+pad(d.getMinu
 function toMin(t){ var p=t.split(':'); return +p[0]*60 + +p[1]; }
 function diff(s,e){ if(!s||!e) return null; var d=toMin(e)-toMin(s); if(d<0) d+=1440; return d; }
 function fmt(min){ var h=Math.floor(min/60), m=min%60; if(!h) return m+'分'; if(!m) return h+'時間'; return h+'時間'+m+'分'; }
+function isCount(){ return COUNT_MEMBERS.indexOf(nameVal()) !== -1; }
+function fmtU(v){ return isCount() ? v + '件' : fmt(v); }
+function q(el, sel){ var x = el.querySelector(sel); return x ? x.value : ''; }
 function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 
 function addBlock(data){
   data = data || {};
+  if (isCount()) return addCountBlock(data);
   var el = document.createElement('div');
   el.className = 'block';
+  el.dataset.mode = 'time';
   el.innerHTML =
     '<div class="block-head"><span class="no"></span><span><span class="dur">--</span> <button type="button" class="del">削除</button></span></div>' +
     '<div class="row2">' +
@@ -212,9 +219,46 @@ function addBlock(data){
   render();
 }
 
+/* 件数で報告する人の入力欄（件数・何時ごろ（任意）・メモ（任意）） */
+function addCountBlock(data){
+  var el = document.createElement('div');
+  el.className = 'block';
+  el.dataset.mode = 'count';
+  el.innerHTML =
+    '<div class="block-head"><span class="no"></span><span><span class="dur">--</span> <button type="button" class="del">削除</button></span></div>' +
+    '<div class="row2">' +
+      '<div><label class="t">件数</label><input type="number" class="cnt" min="1" step="1" inputmode="numeric" placeholder="例）5"></div>' +
+      '<div><label class="t">何時ごろ（任意）</label><div class="time-wrap"><input type="time" class="start"><button type="button" class="now" data-for="start">今</button></div></div>' +
+    '</div>' +
+    '<div style="margin-top:10px"><label class="t">作業の種類</label><div class="fixed">' + esc(COUNT_TASK) + '</div></div>' +
+    '<div style="margin-top:10px"><label class="t">メモ（任意）</label><textarea class="task" placeholder="例）気づいたこと・対応内容など"></textarea></div>';
+  el.querySelector('.cnt').value = data.count || '';
+  el.querySelector('.start').value = data.start || '';
+  el.querySelector('.task').value = data.task || '';
+  el.addEventListener('input', render);
+  el.querySelector('.del').addEventListener('click', function(){ el.remove(); if(!$('blocks').children.length) addBlock(); render(); });
+  el.querySelectorAll('.now').forEach(function(b){
+    b.addEventListener('click', function(){ el.querySelector('.'+b.dataset.for).value = nowTime(); render(); });
+  });
+  $('blocks').appendChild(el);
+  render();
+}
+/* 名前を選び直して「時間」と「件数」が切り替わったら、入力欄を作り直す */
+function syncMode(){
+  var want = isCount() ? 'count' : 'time';
+  var first = $('blocks').firstElementChild;
+  if (first && first.dataset.mode !== want){ $('blocks').innerHTML = ''; addBlock(); }
+}
+
 function calcBlocks(){
   var list = [], total = 0, valid = true;
   [].forEach.call($('blocks').children, function(el){
+    if (el.dataset.mode === 'count'){
+      var n = parseInt(q(el, '.cnt'), 10);
+      if (!(n >= 1)) { n = null; valid = false; } else total += n;
+      list.push({count:n, start:q(el, '.start'), task:q(el, '.task').trim(), minutes:n});
+      return;
+    }
     var s = el.querySelector('.start').value, e = el.querySelector('.end').value, t = el.querySelector('.task').value.trim();
     var cat = el.querySelector('.cat').value;
     var m = diff(s,e);
@@ -228,11 +272,11 @@ function calcBlocks(){
 /* ---- 書きかけの自動保存（閉じても次に開くと残る） ---- */
 function saveDraft(c){
   if (restoring) return;
-  var has = c.list.some(function(b){ return b.start || b.end || b.category || b.task; });
+  var has = c.list.some(function(b){ return b.start || b.end || b.category || b.task || b.count; });
   if (!has){ lsDel(LS_DRAFT); $('saved').textContent = ''; return; }
   var raw = [].map.call($('blocks').children, function(el){
-    return {start:el.querySelector('.start').value, end:el.querySelector('.end').value,
-            category:el.querySelector('.cat').value, task:el.querySelector('.task').value};
+    return {mode:el.dataset.mode, count:q(el, '.cnt'), start:q(el, '.start'), end:q(el, '.end'),
+            category:q(el, '.cat'), task:q(el, '.task')};
   });
   lsSet(LS_DRAFT, JSON.stringify({date:$('date').value, blocks:raw, at:Date.now()}));
   $('saved').innerHTML = '書きかけは自動で保存されています<button type="button" class="clear" id="clearDraft">入力を消す</button>';
@@ -265,21 +309,23 @@ function render(){
     el.querySelector('.no').textContent = '作業 ' + (i+1);
     el.querySelector('.del').style.visibility = blocks.length > 1 ? 'visible' : 'hidden';
     var b = c.list[i], dur = el.querySelector('.dur');
+    if (el.dataset.mode === 'count'){ dur.textContent = b.count ? b.count + '件' : '--'; dur.classList.remove('bad'); return; }
     if (b.minutes === null){ dur.textContent='--'; dur.classList.remove('bad'); }
     else if (b.minutes <= 0){ dur.textContent='時刻を確認'; dur.classList.add('bad'); }
     else { dur.textContent = fmt(b.minutes); dur.classList.remove('bad'); }
   });
-  $('dayTotal').textContent = fmt(c.total);
+  $('dayTotal').textContent = fmtU(c.total);
 
   var name = nameVal() || '（お名前）';
   var date = $('date').value || todayStr();
   var mo = +date.slice(5,7), d = +date.slice(8,10);
-  var lines = ['<strong>'+esc(name)+'</strong>', '【'+mo+'/'+d+'】'+fmt(c.total)];
+  var lines = ['<strong>'+esc(name)+'</strong>', '【'+mo+'/'+d+'】'+fmtU(c.total)];
   c.list.forEach(function(b){
+    if (b.count !== undefined){ lines.push(esc((b.start ? b.start+'ごろ　' : '')+'［'+COUNT_TASK+'］'+(b.count ? b.count+'件' : '〇件')+(b.task ? '　'+b.task : ''))); return; }
     lines.push(esc((b.start||'--:--')+'～'+(b.end||'--:--')+'　［'+(b.category||'カテゴリ')+'］'+(b.task||'（作業内容）')));
   });
   lines.push('');
-  var mt = monthTotal === null ? '…' : fmt(monthTotal + c.total);
+  var mt = monthTotal === null ? '…' : fmtU(monthTotal + c.total);
   lines.push('<strong>'+mo+'月合計：'+mt+'</strong>');
   $('preview').innerHTML = lines.join('\n');
   $('send').disabled = sending || !(nameVal() && $('date').value && c.valid && c.list.length);
@@ -294,7 +340,7 @@ function loadMonth(){
   $('month').textContent = mo + '月の合計を読み込み中…';
   call('getMonthTotal', [name, date.slice(0,7)]).then(function(t){
     monthTotal = t;
-    $('month').innerHTML = mo + '月のこれまでの合計：<b>' + fmt(t) + '</b>';
+    $('month').innerHTML = mo + '月のこれまでの合計：<b>' + fmtU(t) + '</b>';
     render();
   }).catch(function(){ $('month').textContent=''; });
 }
@@ -305,7 +351,7 @@ var sending = false;
 $('send').addEventListener('click', function(){
   if (sending) return;
   var c = calcBlocks();
-  var payload = {name:nameVal(), date:$('date').value, blocks:c.list.map(function(b){ return {start:b.start,end:b.end,category:b.category,task:b.task}; })};
+  var payload = {name:nameVal(), date:$('date').value, blocks:c.list.map(function(b){ return b.count !== undefined ? {count:b.count, start:b.start, task:b.task} : {start:b.start,end:b.end,category:b.category,task:b.task}; })};
   sending = true;
   $('send').disabled = true; $('send').textContent = '送信中…';
   call('submitReport', [payload]).then(function(res){
@@ -314,8 +360,8 @@ $('send').addEventListener('click', function(){
     $('msg').className = 'msg';
     $('doneSum').innerHTML =
       '<div><span>日付</span><b>' + (+d[1]) + '/' + (+d[2]) + '</b></div>' +
-      '<div><span>今回の稼働</span><b>' + fmt(c.total) + '（' + payload.blocks.length + '件）</b></div>' +
-      '<div><span>' + mo + '月の合計</span><b>' + fmt(res.monthTotal) + '</b></div>' +
+      (isCount() ? '<div><span>今回の件数</span><b>' + c.total + '件</b></div>' : '<div><span>今回の稼働</span><b>' + fmt(c.total) + '（' + payload.blocks.length + '件）</b></div>') +
+      '<div><span>' + mo + '月の合計</span><b>' + fmtU(res.monthTotal) + '</b></div>' +
       (res.personal === 'ok' ? '<div><span>作業報告書</span><b>反映しました</b></div>' : '') +
       (res.personal === 'error' ? '<p class="warn">※作業報告書への反映に失敗しました。記録は保存されているので、管理者に連絡してください。</p>' : '');
     $('done').hidden = false;
@@ -323,18 +369,18 @@ $('send').addEventListener('click', function(){
     lsDel(LS_DRAFT);
     $('blocks').innerHTML = ''; addBlock();
     monthTotal = res.monthTotal;
-    $('month').innerHTML = mo + '月のこれまでの合計：<b>' + fmt(res.monthTotal) + '</b>';
+    $('month').innerHTML = mo + '月のこれまでの合計：<b>' + fmtU(res.monthTotal) + '</b>';
   }).catch(function(e){
     showMsg('ng', esc((e && e.message) || '送信に失敗しました。'));
   }).then(function(){ sending = false; $('send').textContent = '送信する'; render(); });
 });
 
 $('doneClose').addEventListener('click', function(){ $('done').hidden = true; window.scrollTo({top:0,behavior:'smooth'}); });
-$('name').addEventListener('change', function(){ lsSet(LS_NAME, $('name').value); loadMonth(); });
+$('name').addEventListener('change', function(){ lsSet(LS_NAME, $('name').value); syncMode(); loadMonth(); });
 $('date').addEventListener('change', loadMonth);
 $('add').addEventListener('click', function(){
   var last = $('blocks').lastElementChild;
-  addBlock({start: last ? last.querySelector('.end').value : ''});
+  addBlock({start: last && last.dataset.mode === 'time' ? q(last, '.end') : ''});
 });
 
 function fillMembers(members){
@@ -345,6 +391,7 @@ function fillMembers(members){
 }
 function start(init){
   CATEGORIES = init.categories || [];
+  COUNT_MEMBERS = init.countMembers || []; COUNT_TASK = init.countTask || '';
   fillMembers(init.members || []);
   if (!restoreDraft()) addBlock();
   loadMonth();
@@ -361,10 +408,12 @@ call('getInit').then(function(init){
   if (changed){
     var keepName = $('name').value;
     CATEGORIES = init.categories || [];
+    COUNT_MEMBERS = init.countMembers || []; COUNT_TASK = init.countTask || '';
     fillMembers(init.members || []);
     if (keepName) $('name').value = keepName;
+    syncMode();
     [].forEach.call($('blocks').children, function(el){
-      var sel = el.querySelector('.cat'), v = sel.value;
+      var sel = el.querySelector('.cat'); if (!sel) return; var v = sel.value;
       sel.innerHTML = '<option value="">選択してください</option>' + CATEGORIES.map(function(c){ return '<option>'+esc(c)+'</option>'; }).join('');
       sel.value = v;
     });
